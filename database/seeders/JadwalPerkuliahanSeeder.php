@@ -81,6 +81,65 @@ class JadwalPerkuliahanSeeder extends Seeder
             }
         }
 
+        $tahunAkhirRiwayat = $semester === 'Ganjil' ? $tahunMulai - 1 : $tahunMulai;
+        $tahunAwalRiwayat = $tahunAkhirRiwayat - 3;
+
+        for ($semesterKe = 1; $semesterKe <= 8; $semesterKe++) {
+            $tahunMulaiSemester = $tahunAwalRiwayat + intdiv($semesterKe - 1, 2);
+            $tahunAkademikSemester = $tahunMulaiSemester.'/'.($tahunMulaiSemester + 1);
+            $tipeSemester = $semesterKe % 2 === 1 ? 'Ganjil' : 'Genap';
+
+            foreach ($programIds as $programId) {
+                $pengampu = $dosen->get($programId)?->first();
+
+                if (! $pengampu) {
+                    continue;
+                }
+
+                $mataKuliahs = DB::table('Mata_Kuliah')
+                    ->where('id_prodi', $programId)
+                    ->where('semester_paket', $semesterKe)
+                    ->orderBy('kode_mk')
+                    ->limit(2)
+                    ->get();
+
+                if ($mataKuliahs->count() < 2) {
+                    $this->command->warn("Dibutuhkan minimal dua mata kuliah semester {$semesterKe} untuk program studi {$programId}.");
+
+                    continue;
+                }
+
+                $kodeMataKuliahs = $mataKuliahs->pluck('kode_mk')->all();
+                $kodeMataKuliahTerjadwal = DB::table('Jadwal_Perkuliahan')
+                    ->where('tahun_akademik', $tahunAkademikSemester)
+                    ->where('semester_tipe', $tipeSemester)
+                    ->whereIn('kode_mk', $kodeMataKuliahs)
+                    ->pluck('kode_mk')
+                    ->all();
+
+                foreach ($mataKuliahs as $mataKuliah) {
+                    if (in_array($mataKuliah->kode_mk, $kodeMataKuliahTerjadwal, true)) {
+                        continue;
+                    }
+
+                    $waktu = $slotWaktu[$slotIndex % count($slotWaktu)];
+                    $idRuang = $ruangIds[$slotIndex % count($ruangIds)];
+                    $jadwalBaru[] = [
+                        'kode_mk' => $mataKuliah->kode_mk,
+                        'nip_dosen' => $pengampu->nip_nidn,
+                        'id_ruang' => $idRuang,
+                        'tahun_akademik' => $tahunAkademikSemester,
+                        'semester_tipe' => $tipeSemester,
+                        'hari' => $hari[intdiv($slotIndex, count($slotWaktu)) % count($hari)],
+                        'jam_mulai' => $waktu[0],
+                        'jam_selesai' => $waktu[1],
+                    ];
+                    $ruangUntukKelas[] = $idRuang;
+                    $slotIndex++;
+                }
+            }
+        }
+
         if ($jadwalBaru !== []) {
             DB::table('Jadwal_Perkuliahan')->insert($jadwalBaru);
         }
